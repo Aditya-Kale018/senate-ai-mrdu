@@ -1,0 +1,15 @@
+.env
+.env.*
+venv/
+.venv/
+backend/venv/
+node_modules/
+frontend/node_modules/
+__pycache__/
+*.pyc
+dist/
+build/
+frontend/build/
+.DS_Store
+*.key
+*.pem
