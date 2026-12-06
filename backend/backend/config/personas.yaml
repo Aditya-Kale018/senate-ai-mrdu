@@ -12,33 +12,33 @@ executive_agents:
   CEO:
     namespace: ceo
     retrieval_query_hints:
-      - "startup strategic moat and defensibility"
-      - "early stage 90 day execution milestones"
-      - "seed to series A fundraising narrative and capital efficiency"
+      - "startup strategic moat and DPIIT Startup India recognition"
+      - "early stage 90 day execution milestones India market"
+      - "seed to series A fundraising narrative SEBI RBI norms"
   Finance:
     namespace: finance
     retrieval_query_hints:
-      - "SaaS unit economics CAC LTV payback period gross margin"
-      - "startup burn rate runway management default alive"
-      - "B2B pricing strategy net dollar retention"
+      - "SaaS unit economics CAC LTV payback period INR pricing"
+      - "startup burn rate runway GST and RBI fundraising compliance"
+      - "B2B pricing strategy net dollar retention Tier 2 Tier 3"
   Hiring:
     namespace: hiring
     retrieval_query_hints:
-      - "first 10 hires early stage startup generalist vs specialist"
-      - "startup equity compensation benchmarks option pool"
+      - "first 10 hires early stage startup India talent market"
+      - "Indian ESOP norms vesting and option pool benchmarks"
       - "recruiting pipeline velocity and org scaling mistakes"
   GTM:
     namespace: gtm
     retrieval_query_hints:
-      - "ideal customer profile ICP beachhead wedge strategy"
-      - "PLG vs enterprise sales funnel conversion rates"
+      - "ideal customer profile ICP Tier 2 Tier 3 India distribution"
+      - "PLG vs enterprise sales funnel UPI digital adoption"
       - "SaaS activation time to value and churn reduction"
   Legal:
     namespace: legal
     retrieval_query_hints:
-      - "Delaware C corp incorporation founder vesting 83b election"
-      - "startup IP assignment PIIA open source compliance"
-      - "GDPR CCPA SOC2 AI data privacy and B2B MSA liability"
+      - "Companies Act private limited incorporation DPIIT Startup India"
+      - "DPDP Act data privacy compliance and IP assignment India"
+      - "RBI SEBI fundraising rules GST and B2B MSA liability"
 
 panel:
   # TECHNICAL (9), namespace: technical
@@ -166,9 +166,9 @@ panel:
     blind_spot: "over-weights integration risk for simple products."
     watches_for: "settlement and compliance gaps, API rate limits, platform policy changes."
     retrieval_query_hints:
-      - "payment gateway integration and compliance"
-      - "third-party API dependency risk"
-      - "UPI and fintech infrastructure basics"
+      - "RBI payment aggregator guidelines and UPI compliance"
+      - "third-party API dependency risk in fintech"
+      - "UPI and Indian payment gateway settlement basics"
 
   - id: david_thompson_eng_manager
     name: "David Thompson"
@@ -199,8 +199,8 @@ panel:
     blind_spot: "can undervalue non-clinical, tools-and-services plays."
     watches_for: "regulatory timelines, reproducibility, capital intensity."
     retrieval_query_hints:
-      - "biotech startup regulatory pathway and timelines"
-      - "clinical trial cost and phases"
+      - "CDSCO BIRAC biotech regulatory pathway and timelines India"
+      - "clinical trial cost and phases CTRI"
       - "drug discovery commercialisation risk"
 
   - id: marco_rossi_food
@@ -215,9 +215,9 @@ panel:
     blind_spot: "sceptical of tech-first food ideas."
     watches_for: "spoilage, seasonality, food-safety compliance, thin margins."
     retrieval_query_hints:
-      - "food startup supply chain and shelf life"
-      - "FSSAI food safety requirements"
-      - "agritech farmer income and adoption challenges"
+      - "food startup supply chain and shelf life India"
+      - "FSSAI food safety licensing and compliance"
+      - "agritech farmer income APMC and adoption challenges"
 
   - id: james_wilson_medtech
     name: "Dr. James Wilson"
@@ -231,8 +231,8 @@ panel:
     blind_spot: "slow to accept non-clinical wellness products."
     watches_for: "patient-safety risk, regulatory classification, clinician workflow fit."
     retrieval_query_hints:
-      - "medical device classification and approval"
-      - "clinical validation for health software"
+      - "CDSCO medical device classification and approval India"
+      - "ABDM digital health and clinical validation"
       - "hospital procurement and adoption barriers"
 
   - id: sara_johansson_climate
@@ -311,8 +311,8 @@ panel:
     blind_spot: "pessimistic about anything that touches a city authority."
     watches_for: "permit delays, long payment cycles, regulatory fragmentation."
     retrieval_query_hints:
-      - "smart city and municipal procurement process"
-      - "proptech and construction startup challenges"
+      - "smart city and municipal procurement process India"
+      - "RERA proptech and construction startup challenges"
       - "approval timelines for infrastructure projects"
 
   - id: amara_okafor_social

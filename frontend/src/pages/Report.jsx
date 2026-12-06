@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { Printer, FileDown, ArrowUpRight, Rocket } from "lucide-react";
@@ -29,7 +29,43 @@ const sectionMap = [
 
 export default function Report() {
   const { founder, richFounder, outputs, phase } = useSenateSession();
+  const { ceo, finance, hiring, gtm, legal, boardroom, health, panel } = outputs || {};
+  const [asyncPanel, setAsyncPanel] = useState(null);
+  const [panelLoading, setPanelLoading] = useState(false);
+  const [panelError, setPanelError] = useState(null);
+  const panelFetchedRef = useRef(false);
+
+  const fetchPanel = useCallback(async () => {
+    if (!founder || panel) return;
+    setPanelLoading(true);
+    setPanelError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 90000);
+    try {
+      const baseUrl = process.env.REACT_APP_BACKEND_URL || "";
+      const res = await fetch(`${baseUrl}/api/panel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ founder }),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`Panel request failed (${res.status})`);
+      const data = await res.json();
+      setAsyncPanel(data);
+    } catch (err) {
+      setPanelError(err?.message || "Panel unavailable");
+    } finally {
+      clearTimeout(timer);
+      setPanelLoading(false);
+    }
+  }, [founder, panel]);
+
   useEffect(() => { window.scrollTo(0, 0); }, []);
+  useEffect(() => {
+    if (phase !== "ready" || panel || panelFetchedRef.current) return;
+    panelFetchedRef.current = true;
+    fetchPanel();
+  }, [phase, panel, fetchPanel]);
 
   if (!founder) {
     return <EmptyGate title="No report on record." body="Convene the senate to generate one." cta={{ to: "/founder", label: "Deploy Senate" }} />;
@@ -38,7 +74,6 @@ export default function Report() {
     return <EmptyGate title="Report not ready." body="The senate is still in session. Return to the dashboard to watch." cta={{ to: "/dashboard", label: "Open Dashboard" }} />;
   }
 
-  const { ceo, finance, hiring, gtm, legal, boardroom, health, panel } = outputs;
   const financeAI = formatAIOutput(finance, { full_analysis: finance?.recommendation, risks: finance?.risks });
   const legalAI = formatAIOutput(legal, { risks: legal?.risks });
 
@@ -256,7 +291,12 @@ export default function Report() {
           </div>
         </ReportSection>
 
-        <AssessorPanelSection panel={panel} />
+        <AssessorPanelSection
+          panel={panel || asyncPanel}
+          loading={panelLoading}
+          error={panelError}
+          onRetry={fetchPanel}
+        />
 
         <div className="mt-16 border-[1.5px] border-senate-border rounded-card bg-senate-primary p-10 md:p-14 text-center shadow-solid-lg">
           <LabelCaps>End of Report</LabelCaps>

@@ -7,7 +7,48 @@ const VERDICT_BADGE = {
   oppose: "bg-rose-100 text-rose-900 border-rose-300",
 };
 
-export default function AssessorPanelSection({ panel }) {
+export default function AssessorPanelSection({ panel, loading = false, error = null, onRetry }) {
+  if (loading) {
+    return (
+      <section id="panel" className="py-10 border-t border-senate-border">
+        <div className="mb-6">
+          <span className="text-xs font-bold uppercase tracking-widest text-senate-secondary">
+            09 / Assessor Panel
+          </span>
+          <h2 className="mt-1 text-2xl font-bold tracking-tight text-senate-dark">
+            Assessor Panel
+          </h2>
+        </div>
+        <div className="senate-card animate-pulse space-y-3">
+          <div className="h-4 w-48 bg-black/10 rounded" />
+          <div className="h-3 w-full bg-black/10 rounded" />
+          <div className="h-3 w-2/3 bg-black/10 rounded" />
+        </div>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section id="panel" className="py-10 border-t border-senate-border">
+        <div className="senate-card flex items-center justify-between gap-4">
+          <span className="text-sm text-senate-secondary">
+            Assessor Panel unavailable right now.
+          </span>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-3 py-1.5 rounded-lg border border-senate-border text-xs font-semibold text-senate-dark hover:bg-black/5"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
   if (!panel || !Array.isArray(panel.assessments) || panel.assessments.length === 0) {
     return null;
   }

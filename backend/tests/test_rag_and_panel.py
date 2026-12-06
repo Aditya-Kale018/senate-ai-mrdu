@@ -107,9 +107,13 @@ def test_router_fallback_on_llm_failure() -> None:
     )
     panel_svc = PanelService(gemini_service=MagicMock(), rag_service=MagicMock())
 
-    with patch("backend.services.panel_service.GeminiService.generate_model", side_effect=RuntimeError("LLM down")):
+    with patch(
+        "backend.services.panel_service.GeminiService.generate_model",
+        side_effect=RuntimeError("LLM down"),
+    ) as mock_gen:
         selected, _ = asyncio.run(panel_svc.route_personas(founder))
 
+    assert mock_gen.call_count >= 1
     groups = {p.group for p in selected}
     assert groups == {"technical", "domain", "business"}
     assert len([p for p in selected if p.group == "business"]) == 7
@@ -142,13 +146,37 @@ def test_aggregator_maths() -> None:
             top_risks=["High infra cost", "Weak moat"],
             would_change_mind_if="Evidence",
         ),
+        PersonaAssessment(
+            persona_id="p3",
+            name="C",
+            role="R3",
+            group="domain",
+            signature_question_answer="Ans",
+            score=10,
+            verdict="support",
+            top_reasons=["r1", "r2", "r3"],
+            top_risks=["Regulatory delay", "Long sales cycle"],
+            would_change_mind_if="Evidence",
+        ),
+        PersonaAssessment(
+            persona_id="p4",
+            name="D",
+            role="R4",
+            group="business",
+            signature_question_answer="Ans",
+            score=2,
+            verdict="oppose",
+            top_reasons=["r1", "r2", "r3"],
+            top_risks=["High infra cost", "Churn"],
+            would_change_mind_if="Evidence",
+        ),
     ]
     metrics = aggregate_assessments(assessments)
     assert metrics["overall_score"] == 6.0
-    assert metrics["group_scores"] == {"technical": 8.0, "business": 4.0}
-    assert metrics["verdict_distribution"] == {"support": 1, "conditional": 0, "oppose": 1}
+    assert metrics["group_scores"] == {"technical": 8.0, "business": 3.0, "domain": 10.0}
+    assert metrics["verdict_distribution"] == {"support": 2, "conditional": 0, "oppose": 2}
     assert metrics["top_risks"][0] == "High infra cost"
-    assert len(metrics["most_divided_topics"]) == 2
+    assert len(metrics["most_divided_topics"]) == 3
 
 
 def test_panel_failure_does_not_break_report() -> None:
@@ -231,6 +259,7 @@ def test_panel_failure_does_not_break_report() -> None:
     svc.consensus.run = AsyncMock(return_value=ConsensusResponse(recommendation="Execute"))
     svc.panel.run_panel = AsyncMock(side_effect=RuntimeError("Panel crashed"))
 
-    report = asyncio.run(svc.generate(founder))
+    report = asyncio.run(svc.generate(founder, include_panel=True))
     assert report.executive_summary == "Sum"
     assert report.panel is None
+    assert '"panel":null' in report.model_dump_json() or '"panel": null' in report.model_dump_json()

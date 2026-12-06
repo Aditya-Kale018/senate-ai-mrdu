@@ -151,11 +151,28 @@ class PanelService:
             )
             router_gemini = GeminiService()
             router_gemini.model_name = settings.panel_router_model
-            routed = await router_gemini.generate_model(
-                prompt,
-                _RouterResponse,
-                agent_name="panel_router",
-            )
+            try:
+                routed = await router_gemini.generate_model(
+                    prompt,
+                    _RouterResponse,
+                    agent_name="panel_router",
+                )
+            except Exception as router_exc:
+                if settings.panel_router_model != settings.model_name:
+                    logger.warning(
+                        "Panel router model '%s' failed (%s); retrying once with default model '%s'.",
+                        settings.panel_router_model,
+                        router_exc,
+                        settings.model_name,
+                    )
+                    router_gemini.model_name = settings.model_name
+                    routed = await router_gemini.generate_model(
+                        prompt,
+                        _RouterResponse,
+                        agent_name="panel_router_fallback",
+                    )
+                else:
+                    raise
             for item in routed.technical[: settings.panel_max_technical]:
                 if item.persona_id in tech_by_id and tech_by_id[item.persona_id] not in selected_tech:
                     selected_tech.append(tech_by_id[item.persona_id])

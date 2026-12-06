@@ -1,4 +1,5 @@
 from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel
 import traceback
 
 from backend.agents.boardroom import BoardroomAgent
@@ -7,11 +8,14 @@ from backend.schemas.boardroom import BoardroomRequest, BoardroomResponse
 from backend.schemas.digital_twin import DigitalTwinRequest, DigitalTwinResponse
 from backend.schemas.health import HealthRequest, HealthResponse
 from backend.schemas.founder import FounderInput
+from backend.schemas.panel import PanelReport
 from backend.schemas.report import ReportResponse
 
 from backend.services.gemini_service import GeminiService
 from backend.services.health_service import HealthService
+from backend.services.panel_service import PanelService
 from backend.services.report_service import ReportService
+from backend.services.supabase_service import SupabaseService
 
 
 router = APIRouter(tags=["Senate Operations"])
@@ -106,4 +110,33 @@ async def run_digital_twin(request: DigitalTwinRequest) -> DigitalTwinResponse:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Digital Twin execution failed: {exc}",
+        ) from exc
+
+
+class PanelRequest(BaseModel):
+    founder: FounderInput
+    report_id: str | None = None
+
+
+@router.post(
+    "/api/panel",
+    response_model=PanelReport,
+    status_code=status.HTTP_200_OK,
+)
+async def run_panel(request: PanelRequest) -> PanelReport:
+    try:
+        panel_service = PanelService()
+        panel_report = await panel_service.run_panel(request.founder)
+        if request.report_id:
+            await SupabaseService().save_panel_report(
+                request.report_id,
+                panel_report.model_dump(),
+            )
+        return panel_report
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Assessor Panel execution failed: {exc}",
         ) from exc

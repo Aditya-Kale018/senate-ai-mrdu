@@ -99,6 +99,22 @@ class SupabaseService:
                 detail=f"Failed to save report to Supabase: {exc}",
             ) from exc
 
+    async def save_panel_report(self, report_id: str, panel_payload: dict[str, Any]) -> None:
+        """Best-effort update of an existing reports row with the Assessor Panel output."""
+        if not self.is_configured or not report_id:
+            return
+        try:
+            (
+                self._get_client()
+                .table("reports")
+                .update({"panel": panel_payload})
+                .eq("id", report_id)
+                .execute()
+            )
+        except Exception:
+            # Best-effort persistence: never fail /api/panel if Supabase update fails
+            pass
+
     async def upsert_knowledge_chunks(
         self,
         chunks: list[dict[str, Any]],

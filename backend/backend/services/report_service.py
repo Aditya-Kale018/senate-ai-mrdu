@@ -41,7 +41,11 @@ class ReportService:
         self.supabase = SupabaseService()
         self.panel = PanelService(gemini_service=gemini)
 
-    async def generate(self, founder: FounderInput) -> ReportResponse:
+    async def generate(
+        self,
+        founder: FounderInput,
+        include_panel: bool = False,
+    ) -> ReportResponse:
         startup_id = await self.supabase.save_startup(founder)
         ceo_output = await self.ceo.run(founder)
 
@@ -76,7 +80,7 @@ class ReportService:
             )
         )
         panel_report: PanelReport | None = None
-        if settings.panel_enabled:
+        if include_panel and settings.panel_enabled:
             try:
                 panel_report = await self.panel.run_panel(founder)
             except Exception as exc:
