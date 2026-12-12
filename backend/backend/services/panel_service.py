@@ -1,13 +1,14 @@
 import asyncio
 import json
 import logging
-import statistics
 from collections import Counter
 from typing import Any
 
+from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
 from pydantic import BaseModel, Field
 
-from backend.agents.rag_helper import founder_to_text
+from backend.agents.executive_base import founder_to_text
 from backend.config import settings
 from backend.schemas.founder import FounderInput
 from backend.schemas.panel import (
@@ -17,7 +18,6 @@ from backend.schemas.panel import (
 )
 from backend.services.gemini_service import GeminiService
 from backend.services.persona_service import PanelPersonaConfig, PersonaService
-from backend.services.rag_service import RAGService, RetrievalResult, validate_citations
 
 
 logger = logging.getLogger("senate.panel")
@@ -41,6 +41,64 @@ DOMAIN_KEYWORDS: dict[str, list[str]] = {
     "urban": ["urban", "proptech", "real estate", "construction", "city", "municipal", "housing"],
     "social": ["social impact", "ngo", "nonprofit", "public sector", "rural", "underserved"],
 }
+
+_ROUTER_TEMPLATE = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "Select the most relevant technical and domain personas for this startup.\n"
+            "Max technical: {max_technical}. Max domain: {max_domain}.\n"
+            'Return JSON: {{"technical": [{{"persona_id": "...", "reason": "..."}}], '
+            '"domain": [{{"persona_id": "...", "reason": "..."}}]}}',
+        ),
+        (
+            "human",
+            "STARTUP:\n{founder_text}\n\n"
+            "TECHNICAL PERSONAS:\n{tech_list}\n\n"
+            "DOMAIN PERSONAS:\n{domain_list}",
+        ),
+    ]
+)
+
+_PERSONA_TEMPLATE = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "You are {name}, {role} (group: {group}).\n"
+            "Voice: {voice}\n"
+            "Lens: {lens}\n"
+            "Signature question: {signature_question}\n"
+            "Won't budge on: {wont_budge_on}\n"
+            "Blind spot: {blind_spot}\n"
+            "Watches for: {watches_for}\n\n"
+            "SHARED BEHAVIOUR RULES:\n{rules_text}\n\n"
+            "Return JSON matching PersonaAssessment: "
+            "persona_id, name, role, group, signature_question, signature_question_answer, "
+            "score (int 1-10), verdict ('support'|'conditional'|'oppose'), "
+            "top_reasons (list of 3 strings), top_risks (list of 2 strings), "
+            "would_change_mind_if (string).",
+        ),
+        (
+            "human",
+            "STARTUP:\n{founder_text}",
+        ),
+    ]
+)
+
+_DISAGREEMENT_TEMPLATE = ChatPromptTemplate.from_messages(
+    [
+        (
+            "system",
+            "Write a concise 3-5 sentence plain-prose summary of where the Assessor Panel "
+            "agrees and disagrees, grounded strictly in these assessments and metrics.\n"
+            'Return JSON: {{"summary": "..."}}',
+        ),
+        (
+            "human",
+            "METRICS: {metrics_json}\n\nASSESSMENTS: {assessments_json}",
+        ),
+    ]
+)
 
 
 class _RouterResponse(BaseModel):
@@ -77,7 +135,6 @@ def aggregate_assessments(assessments: list[PersonaAssessment]) -> dict[str, Any
         "oppose": verdict_counts.get("oppose", 0),
     }
 
-    # Highest score variance across groups / personas
     mean_score = overall_score
     divided = sorted(
         assessments,
@@ -107,20 +164,15 @@ def aggregate_assessments(assessments: list[PersonaAssessment]) -> dict[str, Any
 
 
 class PanelService:
-    """Layer 2 Assessor Panel: router -> namespace retrieval -> parallel personas -> code aggregator."""
+    """Layer 2 Assessor Panel: LangChain router -> parallel personas -> code aggregator."""
 
     def __init__(
         self,
         gemini_service: GeminiService | None = None,
         persona_service: PersonaService | None = None,
-        rag_service: RAGService | None = None,
     ) -> None:
         self.gemini = gemini_service or GeminiService()
         self.personas = persona_service or PersonaService()
-        self.rag = rag_service or RAGService(
-            gemini_service=self.gemini,
-            persona_service=self.personas,
-        )
 
     async def route_personas(
         self,
@@ -140,19 +192,17 @@ class PanelService:
         try:
             tech_list = "\n".join(f"- {p.id}: {p.role} ({p.lens})" for p in tech_pool)
             domain_list = "\n".join(f"- {p.id}: {p.role} ({p.lens})" for p in domain_pool)
-            prompt = (
-                "Select the most relevant technical and domain personas for this startup.\n"
-                f"Max technical: {settings.panel_max_technical}. Max domain: {settings.panel_max_domain}.\n\n"
-                f"STARTUP:\n{founder_to_text(founder)}\n\n"
-                f"TECHNICAL PERSONAS:\n{tech_list}\n\n"
-                f"DOMAIN PERSONAS:\n{domain_list}\n\n"
-                "Return JSON: {\"technical\": [{\"persona_id\": \"...\", \"reason\": \"...\"}], "
-                "\"domain\": [{\"persona_id\": \"...\", \"reason\": \"...\"}]}"
-            )
+            variables = {
+                "max_technical": settings.panel_max_technical,
+                "max_domain": settings.panel_max_domain,
+                "founder_text": founder_to_text(founder),
+                "tech_list": tech_list,
+                "domain_list": domain_list,
+            }
             router_gemini = GeminiService()
             router_gemini.model_name = settings.panel_router_model
             routed = await router_gemini.generate_model(
-                prompt,
+                (_ROUTER_TEMPLATE, variables),
                 _RouterResponse,
                 agent_name="panel_router",
             )
@@ -167,7 +217,6 @@ class PanelService:
         except Exception as exc:
             logger.warning("Panel router LLM failed, falling back to keywords: %s", exc)
 
-        # Keyword fallback if router returned nothing or failed
         if not selected_domain:
             text_lower = founder_to_text(founder).lower()
             for p in domain_pool:
@@ -189,63 +238,29 @@ class PanelService:
 
         return selected_tech + selected_domain + business_pool, reasons
 
-    async def _retrieve_by_namespace(
-        self,
-        personas: list[PanelPersonaConfig],
-        founder_text: str,
-    ) -> dict[str, RetrievalResult]:
-        by_ns: dict[str, list[PanelPersonaConfig]] = {}
-        for p in personas:
-            by_ns.setdefault(p.namespace, []).append(p)
-
-        async def _fetch(ns: str, group_personas: list[PanelPersonaConfig]) -> tuple[str, RetrievalResult]:
-            queries = [
-                f"{founder_text}\nFocus: {'; '.join(p.retrieval_query_hints)}"
-                for p in group_personas
-            ]
-            try:
-                res = await self.rag.retrieve_for_queries(namespace=ns, queries=queries)
-                return ns, res
-            except Exception as exc:
-                logger.warning("Panel retrieval failed for namespace %s: %s", ns, exc)
-                return ns, RetrievalResult(namespace=ns)
-
-        pairs = await asyncio.gather(*(_fetch(ns, plist) for ns, plist in by_ns.items()))
-        return dict(pairs)
-
     async def _assess_persona(
         self,
         persona: PanelPersonaConfig,
         founder_text: str,
-        retrieval: RetrievalResult,
         rules_text: str,
         semaphore: asyncio.Semaphore,
     ) -> PersonaAssessment:
         async with semaphore:
-            context_block = (
-                f"RETRIEVED KNOWLEDGE CHUNKS (cite using chunk_id e.g. C1, C2):\n{retrieval.formatted_context}"
-                if retrieval.chunks
-                else "RETRIEVED KNOWLEDGE CHUNKS: None available. Do not invent citations; return citations: []."
-            )
-            prompt = (
-                f"You are {persona.name}, {persona.role} (group: {persona.group}).\n"
-                f"Voice: {persona.voice}\n"
-                f"Lens: {persona.lens}\n"
-                f"Signature question: {persona.signature_question}\n"
-                f"Won't budge on: {persona.wont_budge_on}\n"
-                f"Blind spot: {persona.blind_spot}\n"
-                f"Watches for: {persona.watches_for}\n\n"
-                f"SHARED BEHAVIOUR RULES:\n{rules_text}\n\n"
-                f"STARTUP:\n{founder_text}\n\n"
-                f"{context_block}\n\n"
-                "Return JSON matching PersonaAssessment: "
-                "persona_id, name, role, group, signature_question, signature_question_answer, "
-                "score (int 1-10), verdict ('support'|'conditional'|'oppose'), "
-                "top_reasons (list of 3 strings), top_risks (list of 2 strings), "
-                "would_change_mind_if (string), citations (list of {chunk_id, source_title, quote_or_summary})."
-            )
+            variables = {
+                "name": persona.name,
+                "role": persona.role,
+                "group": persona.group,
+                "voice": persona.voice,
+                "lens": persona.lens,
+                "signature_question": persona.signature_question,
+                "wont_budge_on": persona.wont_budge_on,
+                "blind_spot": persona.blind_spot,
+                "watches_for": persona.watches_for,
+                "rules_text": rules_text,
+                "founder_text": founder_text,
+            }
             result = await self.gemini.generate_model(
-                prompt,
+                (_PERSONA_TEMPLATE, variables),
                 PersonaAssessment,
                 agent_name=f"panel_{persona.id}",
             )
@@ -254,10 +269,6 @@ class PanelService:
             result.role = persona.role
             result.group = persona.group
             result.signature_question = persona.signature_question
-            result.citations = validate_citations(
-                list(result.citations),
-                retrieval.valid_citation_ids,
-            )
             return result
 
     async def _summarize_disagreements(
@@ -279,15 +290,12 @@ class PanelService:
                 }
                 for a in assessments
             ]
-            prompt = (
-                "Write a concise 3-5 sentence plain-prose summary of where the Assessor Panel "
-                "agrees and disagrees, grounded strictly in these assessments and metrics.\n\n"
-                f"METRICS: {json.dumps(metrics)}\n\n"
-                f"ASSESSMENTS: {json.dumps(compact)}\n\n"
-                'Return JSON: {"summary": "..."}'
-            )
+            variables = {
+                "metrics_json": json.dumps(metrics),
+                "assessments_json": json.dumps(compact),
+            }
             res = await self.gemini.generate_model(
-                prompt,
+                (_DISAGREEMENT_TEMPLATE, variables),
                 _DisagreementSummaryResponse,
                 agent_name="panel_summary",
             )
@@ -302,31 +310,31 @@ class PanelService:
     async def run_panel(self, founder: FounderInput) -> PanelReport:
         founder_text = founder_to_text(founder)
         selected_personas, selection_reasons = await self.route_personas(founder)
-        ns_retrievals = await self._retrieve_by_namespace(selected_personas, founder_text)
 
         rules = self.personas.get_shared_behaviour_rules()
         rules_text = "\n".join(f"{i}. {r}" for i, r in enumerate(rules, start=1))
         semaphore = asyncio.Semaphore(settings.panel_concurrency)
 
-        assessments = await asyncio.gather(
-            *(
-                self._assess_persona(
-                    persona=p,
-                    founder_text=founder_text,
-                    retrieval=ns_retrievals.get(p.namespace, RetrievalResult(namespace=p.namespace)),
-                    rules_text=rules_text,
-                    semaphore=semaphore,
-                )
-                for p in selected_personas
+        async def _assess_one(p: PanelPersonaConfig) -> PersonaAssessment:
+            return await self._assess_persona(
+                persona=p,
+                founder_text=founder_text,
+                rules_text=rules_text,
+                semaphore=semaphore,
             )
+
+        persona_runner = RunnableLambda(_assess_one)
+        assessments: list[PersonaAssessment] = await persona_runner.abatch(
+            selected_personas,
+            config={"max_concurrency": settings.panel_concurrency},
         )
 
-        metrics = aggregate_assessments(list(assessments))
-        summary = await self._summarize_disagreements(list(assessments), metrics)
+        metrics = aggregate_assessments(assessments)
+        summary = await self._summarize_disagreements(assessments, metrics)
 
         return PanelReport(
             selected_personas=selection_reasons,
-            assessments=list(assessments),
+            assessments=assessments,
             overall_score=metrics["overall_score"],
             group_scores=metrics["group_scores"],
             verdict_distribution=metrics["verdict_distribution"],

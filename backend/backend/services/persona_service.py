@@ -11,35 +11,9 @@ from backend.config import settings
 ExecutiveAgentName = Literal["CEO", "Finance", "Hiring", "GTM", "Legal"]
 PanelGroupName = Literal["technical", "domain", "business"]
 
-VALID_NAMESPACES: set[str] = {
-    "ceo",
-    "finance",
-    "hiring",
-    "gtm",
-    "legal",
-    "technical",
-    "business",
-    "biotech",
-    "food",
-    "health",
-    "climate",
-    "edtech",
-    "logistics",
-    "media",
-    "urban",
-    "social",
-}
-
 
 class ExecutiveAgentConfig(BaseModel):
-    namespace: str
-    retrieval_query_hints: list[str] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def validate_namespace(self) -> "ExecutiveAgentConfig":
-        if self.namespace not in VALID_NAMESPACES:
-            raise ValueError(f"Invalid executive agent namespace: '{self.namespace}'")
-        return self
+    role: str = ""
 
 
 class PanelPersonaConfig(BaseModel):
@@ -54,20 +28,11 @@ class PanelPersonaConfig(BaseModel):
     wont_budge_on: str = Field(..., min_length=1)
     blind_spot: str = Field(..., min_length=1)
     watches_for: str = Field(..., min_length=1)
-    retrieval_query_hints: list[str] = Field(min_length=1)
-
-    @model_validator(mode="after")
-    def validate_namespace(self) -> "PanelPersonaConfig":
-        if self.namespace not in VALID_NAMESPACES:
-            raise ValueError(
-                f"Persona '{self.id}' has invalid namespace '{self.namespace}'"
-            )
-        return self
 
 
 class PersonasRegistry(BaseModel):
     shared_behaviour_rules: list[str] = Field(min_length=1)
-    executive_agents: dict[ExecutiveAgentName, ExecutiveAgentConfig]
+    executive_agents: dict[ExecutiveAgentName, ExecutiveAgentConfig] = Field(default_factory=dict)
     panel: list[PanelPersonaConfig] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -99,6 +64,9 @@ class PersonaService:
     def load(self) -> PersonasRegistry:
         if self._registry is None:
             data = yaml.safe_load(self.config_path.read_text(encoding="utf-8"))
+            # Ensure empty dict entries in executive_agents validate cleanly
+            exec_agents = data.get("executive_agents") or {}
+            data["executive_agents"] = {k: (v or {}) for k, v in exec_agents.items()}
             self._registry = PersonasRegistry.model_validate(data)
         return self._registry
 

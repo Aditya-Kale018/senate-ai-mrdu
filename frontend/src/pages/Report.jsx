@@ -5,7 +5,6 @@ import { Printer, FileDown, ArrowUpRight, Rocket } from "lucide-react";
 import { SolidCard, StatusBadge, LabelCaps, FadeIn, MetricCard, PagePath } from "@/components/primitives";
 import HealthRadar from "@/components/HealthRadar";
 import { useSenateSession } from "@/hooks/useSenateSession";
-import SourcesDrawer from "@/components/SourcesDrawer";
 import AssessorPanelSection from "@/components/AssessorPanelSection";
 import AISummary from "@/components/AI/AISummary";
 import AIExpandable from "@/components/AI/AIExpandable";
@@ -187,7 +186,6 @@ export default function Report() {
           </div>
           <LabelCaps className="block mb-3">Risks</LabelCaps>
           <RiskTable items={legalAI.risks} riskLevel={legalAI.risk_level} prefix="R" />
-          <SourcesDrawer citations={legal?.citations} />
         </ReportSection>
 
         <ReportSection id="boardroom" n="06" title="Boardroom">

@@ -2,8 +2,6 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend.schemas.citation import Citation
-
 
 VerdictType = Literal["support", "conditional", "oppose"]
 
@@ -22,7 +20,6 @@ class PersonaAssessment(BaseModel):
     top_reasons: list[str] = Field(..., min_length=1, max_length=3)
     top_risks: list[str] = Field(..., min_length=1, max_length=2)
     would_change_mind_if: str = Field(..., min_length=1)
-    citations: list[Citation] = Field(default_factory=list)
 
 
 class PersonaSelectionReason(BaseModel):

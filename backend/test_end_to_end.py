@@ -1,6 +1,4 @@
-"""End-to-end smoke test for the full SenateAI RAG + Assessor Panel pipeline.
-Do NOT run without valid SUPABASE_URL, SUPABASE_KEY, and GEMINI_API_KEY in .env.
-"""
+"""End-to-end smoke test for the SenateAI executive + Assessor Panel pipeline."""
 
 import asyncio
 from backend.schemas.founder import FounderInput
@@ -31,14 +29,9 @@ async def main() -> None:
     service = ReportService()
     try:
         report = await service.generate(founder)
-        print("=== EXECUTIVE AGENTS CITATIONS ===")
-        for name, block in [
-            ("Finance", report.finance),
-            ("Hiring", report.hiring),
-            ("GTM", report.gtm),
-            ("Legal", report.legal),
-        ]:
-            print(f"  {name}: {len(block.citations)} citations")
+        print("=== EXECUTIVE SUMMARY ===")
+        print(f"  Summary: {report.executive_summary}")
+        print(f"  Health: {report.health.overall}/100")
 
         if report.panel:
             print("\n=== ASSESSOR PANEL ===")

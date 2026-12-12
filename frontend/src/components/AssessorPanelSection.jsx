@@ -1,5 +1,4 @@
 import React from "react";
-import SourcesDrawer from "./SourcesDrawer";
 
 const VERDICT_BADGE = {
   support: "bg-emerald-100 text-emerald-900 border-emerald-300",
@@ -116,8 +115,6 @@ export default function AssessorPanelSection({ panel }) {
                 </div>
               )}
             </div>
-
-            <SourcesDrawer citations={a.citations} />
           </div>
         ))}
       </div>

@@ -36,7 +36,3 @@ You must return a JSON object with this exact structure:
     "string"
   ]
 }
-
-
-GROUNDING & CITATIONS:
-If RETRIEVED KNOWLEDGE CHUNKS ([C1], [C2], ...) are provided, ground factual claims in those chunks and populate "citations" as a list of {"chunk_id": "C1", "source_title": "...", "quote_or_summary": "..."}. Never invent chunk IDs. If no chunks are provided, return "citations": [].

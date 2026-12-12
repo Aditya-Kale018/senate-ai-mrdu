@@ -1,4 +1,4 @@
-import asyncio
+from langchain_core.runnables import Runnable, RunnableLambda, RunnableParallel
 
 from backend.agents.ceo import CEOAgent
 from backend.agents.finance import FinanceAgent
@@ -16,53 +16,84 @@ from backend.services.gemini_service import GeminiService
 
 
 class CombinedAgent:
-    """Fault-isolated CEO + specialist analysis with the original response shape."""
+    """Fault-isolated LangChain LCEL pipeline for CEO + 4 specialist analyses."""
 
     def __init__(self, gemini_service: GeminiService) -> None:
         self.gemini = gemini_service
 
-    async def run(self, founder: FounderInput) -> CombinedAnalysis:
-        founder_payload = founder.model_dump()
+    def as_runnable(self) -> Runnable[FounderInput, CombinedAnalysis]:
         ceo_agent = CEOAgent(self.gemini)
         finance_agent = FinanceAgent(self.gemini)
         hiring_agent = HiringAgent(self.gemini)
         gtm_agent = GTMAgent(self.gemini)
         legal_agent = LegalAgent(self.gemini)
 
-        try:
-            ceo = await ceo_agent.run(founder)
-        except Exception:
-            ceo = FallbackHeuristicEngine.ceo(founder_payload)
-
-        finance_request = FinanceRequest(founder=founder, task=ceo.finance_task)
-        hiring_request = HiringRequest(founder=founder, task=ceo.hiring_task)
-        gtm_request = GTMRequest(founder=founder, task=ceo.gtm_task)
-        legal_request = LegalRequest(founder=founder, task=ceo.legal_task)
-
-        finance, hiring, gtm, legal = await asyncio.gather(
-            finance_agent.run(finance_request),
-            hiring_agent.run(hiring_request),
-            gtm_agent.run(gtm_request),
-            legal_agent.run(legal_request),
-            return_exceptions=True,
+        ceo_with_fallback = ceo_agent.as_runnable().with_fallbacks(
+            [RunnableLambda(lambda founder: FallbackHeuristicEngine.ceo(founder.model_dump()))]
         )
-        if isinstance(finance, Exception):
-            finance = FallbackHeuristicEngine.finance(finance_request.model_dump())
-        if isinstance(hiring, Exception):
-            hiring = FallbackHeuristicEngine.hiring(hiring_request.model_dump())
-        if isinstance(gtm, Exception):
-            gtm = FallbackHeuristicEngine.gtm(gtm_request.model_dump())
-        if isinstance(legal, Exception):
-            legal = FallbackHeuristicEngine.legal(legal_request.model_dump())
 
-        degraded = any(getattr(item, "status", "ok") == "degraded" for item in [ceo, finance, hiring, gtm, legal])
-        return CombinedAnalysis.model_validate({
-            "status": "degraded" if degraded else "ok",
-            "message": "AI service temporarily unavailable" if degraded else "",
-            "recommendation": "retry in a few minutes" if degraded else "",
-            "ceo": ceo.model_dump(),
-            "finance": finance.model_dump(),
-            "hiring": hiring.model_dump(),
-            "gtm": gtm.model_dump(),
-            "legal": legal.model_dump(),
-        })
+        specialists_parallel = RunnableParallel(
+            finance=(
+                RunnableLambda(lambda state: FinanceRequest(founder=state["founder"], task=state["ceo"].finance_task))
+                | finance_agent.as_runnable().with_fallbacks(
+                    [RunnableLambda(lambda req: FallbackHeuristicEngine.finance(req.model_dump()))]
+                )
+            ),
+            hiring=(
+                RunnableLambda(lambda state: HiringRequest(founder=state["founder"], task=state["ceo"].hiring_task))
+                | hiring_agent.as_runnable().with_fallbacks(
+                    [RunnableLambda(lambda req: FallbackHeuristicEngine.hiring(req.model_dump()))]
+                )
+            ),
+            gtm=(
+                RunnableLambda(lambda state: GTMRequest(founder=state["founder"], task=state["ceo"].gtm_task))
+                | gtm_agent.as_runnable().with_fallbacks(
+                    [RunnableLambda(lambda req: FallbackHeuristicEngine.gtm(req.model_dump()))]
+                )
+            ),
+            legal=(
+                RunnableLambda(lambda state: LegalRequest(founder=state["founder"], task=state["ceo"].legal_task))
+                | legal_agent.as_runnable().with_fallbacks(
+                    [RunnableLambda(lambda req: FallbackHeuristicEngine.legal(req.model_dump()))]
+                )
+            ),
+        )
+
+        def _assemble(state: dict) -> CombinedAnalysis:
+            ceo = state["ceo"]
+            specialists = state["specialists"]
+            finance = specialists["finance"]
+            hiring = specialists["hiring"]
+            gtm = specialists["gtm"]
+            legal = specialists["legal"]
+            degraded = any(
+                getattr(item, "status", "ok") == "degraded"
+                for item in (ceo, finance, hiring, gtm, legal)
+            )
+            return CombinedAnalysis.model_validate(
+                {
+                    "status": "degraded" if degraded else "ok",
+                    "message": "AI service temporarily unavailable" if degraded else "",
+                    "recommendation": "retry in a few minutes" if degraded else "",
+                    "ceo": ceo.model_dump(),
+                    "finance": finance.model_dump(),
+                    "hiring": hiring.model_dump(),
+                    "gtm": gtm.model_dump(),
+                    "legal": legal.model_dump(),
+                }
+            )
+
+        return (
+            RunnableParallel(
+                founder=RunnableLambda(lambda f: f),
+                ceo=ceo_with_fallback,
+            )
+            | RunnableParallel(
+                ceo=RunnableLambda(lambda state: state["ceo"]),
+                specialists=specialists_parallel,
+            )
+            | RunnableLambda(_assemble)
+        )
+
+    async def run(self, founder: FounderInput) -> CombinedAnalysis:
+        return await self.as_runnable().ainvoke(founder)

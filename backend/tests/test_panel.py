@@ -1,14 +1,10 @@
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
-
-from backend.schemas.citation import Citation
 from backend.schemas.founder import FounderInput
 from backend.schemas.panel import PersonaAssessment
 from backend.services.panel_service import PanelService, aggregate_assessments
-from backend.services.persona_service import PersonaService, VALID_NAMESPACES
-from backend.services.rag_service import validate_citations
+from backend.services.persona_service import PersonaService
 
 
 def _make_founder(
@@ -44,58 +40,6 @@ def test_persona_config_loading() -> None:
     assert counts == {"technical": 9, "domain": 9, "business": 7}
     ids = [p.id for p in registry.panel]
     assert len(ids) == len(set(ids)) == 25
-    assert all(p.namespace in VALID_NAMESPACES for p in registry.panel)
-
-
-def test_citation_validation_drops_unknown_ids() -> None:
-    citations = [
-        Citation(chunk_id="C1", source_title="Doc A", quote_or_summary="Valid"),
-        Citation(chunk_id="C99", source_title="Fake", quote_or_summary="Hallucinated"),
-    ]
-    filtered = validate_citations(citations, {"C1", "C2"})
-    assert [c.chunk_id for c in filtered] == ["C1"]
-    assert validate_citations(citations, set()) == []
-
-
-def test_empty_retrieval_fallback_on_executive_agent() -> None:
-    from backend.agents.rag_helper import run_grounded_executive_agent
-    from backend.schemas.ceo import CEOResponse
-
-    founder = _make_founder(
-        startup_name="TestCo",
-        idea="AI widgets",
-        funding="$100k",
-        goal="Launch MVP",
-    )
-    mock_rag = MagicMock()
-    mock_rag.retrieve_for_executive = AsyncMock(side_effect=RuntimeError("Supabase down"))
-
-    mock_gemini = MagicMock()
-    mock_gemini.build_prompt.return_value = "PROMPT"
-    mock_gemini.generate_model = AsyncMock(
-        return_value=CEOResponse(
-            startup_summary="Summary",
-            finance_task="F",
-            hiring_task="H",
-            gtm_task="G",
-            legal_task="L",
-            citations=[Citation(chunk_id="C1", source_title="X", quote_or_summary="Y")],
-        )
-    )
-
-    res = asyncio.run(
-        run_grounded_executive_agent(
-            agent_name="CEO",
-            prompt_file="ceo.txt",
-            payload=founder.model_dump(),
-            founder=founder,
-            response_model=CEOResponse,
-            gemini_service=mock_gemini,
-            rag_service=mock_rag,
-        )
-    )
-    assert res.startup_summary == "Summary"
-    assert res.citations == []
 
 
 def test_router_fallback_on_llm_failure() -> None:
@@ -105,7 +49,7 @@ def test_router_fallback_on_llm_failure() -> None:
         funding="$200k",
         goal="Onboard 50 farms",
     )
-    panel_svc = PanelService(gemini_service=MagicMock(), rag_service=MagicMock())
+    panel_svc = PanelService(gemini_service=MagicMock())
 
     with patch("backend.services.panel_service.GeminiService.generate_model", side_effect=RuntimeError("LLM down")):
         selected, _ = asyncio.run(panel_svc.route_personas(founder))
@@ -169,9 +113,6 @@ def test_panel_failure_does_not_break_report() -> None:
     )
 
     svc = ReportService()
-    svc.supabase = MagicMock()
-    svc.supabase.save_startup = AsyncMock(return_value="s1")
-    svc.supabase.save_report = AsyncMock(return_value=None)
     svc.ceo.run = AsyncMock(
         return_value=CEOResponse(
             startup_summary="Sum",

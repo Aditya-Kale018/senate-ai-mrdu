@@ -1,7 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.schemas.ai_content import AIContentFields
-from backend.schemas.citation import Citation
 from backend.schemas.founder import FounderInput
 
 
@@ -25,4 +24,3 @@ class HiringResponse(AIContentFields):
 
     roles: list[HiringRole] = Field(..., min_length=1)
     recommendation: str = Field(..., min_length=1)
-    citations: list[Citation] = Field(default_factory=list)

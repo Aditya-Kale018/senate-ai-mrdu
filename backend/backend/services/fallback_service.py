@@ -11,6 +11,7 @@ from backend.schemas.finance import FinanceResponse
 from backend.schemas.gtm import GTMResponse
 from backend.schemas.hiring import HiringResponse
 from backend.schemas.legal import LegalResponse
+from backend.schemas.report import ConsensusResponse
 
 
 DEGRADED_STATUS = "degraded"
@@ -228,6 +229,12 @@ class FallbackHeuristicEngine:
             "explanation": f"{DEGRADED_MESSAGE}; using local simulation. Recommendation: {DEGRADED_RECOMMENDATION}.",
         })
 
+    @staticmethod
+    def consensus(context: dict[str, Any] | None = None) -> ConsensusResponse:
+        return ConsensusResponse(
+            recommendation=f"Proceed conservatively and {DEGRADED_RECOMMENDATION}."
+        )
+
     @classmethod
     def for_model(cls, model_name: str, context: dict[str, Any] | None = None) -> Any:
         name = model_name.lower()
@@ -245,6 +252,8 @@ class FallbackHeuristicEngine:
             return cls.legal(context)
         if "boardroom" in name:
             return cls.boardroom(context)
+        if "consensus" in name:
+            return cls.consensus(context)
         if "digital" in name or "twin" in name:
             return cls.digital_twin(context)
         return cls.combined(context)
